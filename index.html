@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Primetrade Assignment Dashboard</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; margin: 0; padding: 0; background-color: #f0f2f5; color: #333; }
+        .container { max-width: 800px; margin: 40px auto; padding: 20px; }
+        .box { background: white; padding: 30px; margin-bottom: 25px; border-radius: 10px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        h1, h2, h3 { color: #0056b3; margin-top: 0; }
+        input, select, button { display: block; margin: 12px 0; padding: 12px; width: 100%; box-sizing: border-box; border-radius: 6px; border: 1px solid #ccc; font-size: 16px; }
+        button { background: #007BFF; color: white; border: none; font-weight: bold; cursor: pointer; transition: background 0.2s; }
+        button:hover { background: #0056b3; }
+        .task-item { background: #f8f9fa; padding: 15px; margin: 10px 0; border-left: 5px solid #007BFF; border-radius: 4px; display: flex; justify-content: space-between; align-items: center; }
+        .error-msg { color: #dc3545; font-weight: bold; margin-bottom: 15px; }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1 style="text-align: center; margin-bottom: 30px;">Primetrade Round-0 Portal</h1>
+        <div id="msg" class="error-msg"></div>
+
+        <div id="auth-section" class="box">
+            <h2>Sign In / Create Account</h2>
+            <input type="text" id="name" placeholder="Full Name (Only required for Register)">
+            <input type="email" id="email" placeholder="Email Address">
+            <input type="password" id="password" placeholder="Password">
+            <select id="role">
+                <option value="user">Role: Regular User</option>
+                <option value="admin">Role: Admin</option>
+            </select>
+            <button onclick="handleAuth('login')" style="background: #28a745;">Log In</button>
+            <button onclick="handleAuth('register')" style="background: #6c757d;">Register New Account</button>
+        </div>
+
+        <div id="dashboard-section" class="box" style="display:none;">
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+                <h2>Dashboard (<span id="user-role" style="text-transform: uppercase; color: #28a745;"></span> Mode)</h2>
+                <button onclick="logout()" style="background: #dc3545; width: auto; padding: 8px 15px; margin: 0;">Logout</button>
+            </div>
+
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
+
+            <h3>➕ Create New Task / Entity</h3>
+            <input type="text" id="task-title" placeholder="Task Title">
+            <input type="text" id="task-desc" placeholder="Task Description or details">
+            <button onclick="createTask()">Submit Task</button>
+
+            <hr style="border: 0; border-top: 1px solid #eee; margin: 20px 0;">
+
+            <h3>📋 Available Data Items</h3>
+            <div id="tasks-list">No data items found.</div>
+        </div>
+    </div>
+
+    <script>
+        let token = localStorage.getItem('token');
+        let role = localStorage.getItem('role');
+
+        if(token) { showDashboard(); }
+
+        function showDashboard() {
+            document.getElementById('auth-section').style.display = 'none';
+            document.getElementById('dashboard-section').style.display = 'block';
+            document.getElementById('user-role').innerText = role;
+            fetchTasks();
+        }
+
+        function logout() {
+            localStorage.clear();
+            location.reload();
+        }
+
+        async function handleAuth(type) {
+            const name = document.getElementById('name').value;
+            const email = document.getElementById('email').value;
+            const password = document.getElementById('password').value;
+            const roleInput = document.getElementById('role').value;
+
+            const url = type === 'register' ? '/api/v1/auth/register' : '/api/v1/auth/login';
+            const body = type === 'register' ? { name, email, password, role: roleInput } : { email, password };
+
+            try {
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const data = await res.json();
+
+                if(data.token) {
+                    localStorage.setItem('token', data.token);
+                    localStorage.setItem('role', data.role);
+                    location.reload();
+                } else {
+                    document.getElementById('msg').innerText = data.msg || 'Authentication failed!';
+                }
+            } catch(err) {
+                document.getElementById('msg').innerText = 'Server Error. Make sure backend is running.';
+            }
+        }
+
+        async function fetchTasks() {
+            try {
+                const res = await fetch('/api/v1/tasks', {
+                    headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+                });
+                const tasks = await res.json();
+                const list = document.getElementById('tasks-list');
+                if(tasks.length === 0) { list.innerHTML = 'No tasks found.'; return; }
+                list.innerHTML = '';
+                tasks.forEach(t => {
+                    list.innerHTML += `
+                        <div class="task-item">
+                            <div>
+                                <strong style="font-size:18px;">${t.title}</strong> <span style="font-size:12px; color:#777;">(By: ${t.createdBy?.name || 'User'})</span>
+                                <p style="margin: 5px 0 0 0; color: #555;">${t.description || 'No description'}</p>
+                            </div>
+                            <button onclick="deleteTask('${t._id}')" style="background:#dc3545; width:auto; margin:0; padding:8px 12px;">Delete</button>
+                        </div>
+                    `;
+                });
+            } catch(e) { console.log(e); }
+        }
+
+        async function createTask() {
+            const title = document.getElementById('task-title').value;
+            const description = document.getElementById('task-desc').value;
+            if(!title) return alert('Title is required!');
+
+            await fetch('/api/v1/tasks', {
+                method: 'POST',
+                headers: { 
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${localStorage.getItem('token')}`
+                },
+                body: JSON.stringify({ title, description })
+            });
+            document.getElementById('task-title').value = '';
+            document.getElementById('task-desc').value = '';
+            fetchTasks();
+        }
+
+        async function deleteTask(id) {
+            if(!confirm('Are you sure you want to delete?')) return;
+            await fetch(`/api/v1/tasks/${id}`, {
+                method: 'DELETE',
+                headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+            });
+            fetchTasks();
+        }
+    </script>
+</body>
+</html>
